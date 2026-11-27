@@ -123,17 +123,17 @@ Function Clear-ChromeCache {
     $chromeUserData = "C:\Users\$user\AppData\Local\Google\Chrome\User Data"
     if((Test-Path "$chromeUserData\Default"))
     {
-        $chromeAppData = "$chromeUserData\Default" 
-        $possibleCachePaths = @('Cache','Cache2\\entries\\','ChromeDWriteFontCache')
+        $chromeAppData = "$chromeUserData\Default"
+        $possibleCachePaths = @('Cache','Cache2\entries\','ChromeDWriteFontCache')
         ForEach($cachePath in $possibleCachePaths)
         {
-            Remove-CacheFiles "$chromeAppData\\$cachePath"
+            Remove-CacheFiles "$chromeAppData\$cachePath"
         }
     }
 
     # Limpa o modelo de guia no dispositivo do Chrome em cada perfil de usuário.
     # O Chrome recria essa pasta quando necessário.
-    Remove-CacheFiles "$chromeUserData\\OptGuideOnDeviceModel"
+    Remove-CacheFiles "$chromeUserData\OptGuideOnDeviceModel"
 }
 
 #------------------------------------------------------------------#
