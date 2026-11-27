@@ -86,15 +86,15 @@ Function Remove-CacheFiles {
             {
                 try 
                 {
-                    if($path[-1] -eq '\')
+                    if($path[-1] -eq '\\')
                     {
                         [int]$pathSubString = $path.ToCharArray().Count - 1
                         $sanitizedPath = $path.SubString(0, $pathSubString)
-                        Remove-Item -Path "$sanitizedPath\*" -Recurse -Force -ErrorAction SilentlyContinue -Verbose
+                        Remove-Item -Path "$sanitizedPath\\*" -Recurse -Force -ErrorAction SilentlyContinue -Verbose
                     }
                     else 
                     {
-                        Remove-Item -Path "$path\*" -Recurse -Force -ErrorAction SilentlyContinue -Verbose              
+                        Remove-Item -Path "$path\\*" -Recurse -Force -ErrorAction SilentlyContinue -Verbose              
                     } 
                 } catch { }
             }
@@ -120,15 +120,20 @@ Function Remove-CacheFiles {
 #------------------------------------------------------------------#
 Function Clear-ChromeCache {
     param([string]$user=$env:USERNAME)
-    if((Test-Path "C:\users\$user\AppData\Local\Google\Chrome\User Data\Default"))
+    $chromeUserData = "C:\Users\$user\AppData\Local\Google\Chrome\User Data"
+    if((Test-Path "$chromeUserData\Default"))
     {
-        $chromeAppData = "C:\Users\$user\AppData\Local\Google\Chrome\User Data\Default" 
-        $possibleCachePaths = @('Cache','Cache2\entries\','ChromeDWriteFontCache')
+        $chromeAppData = "$chromeUserData\Default" 
+        $possibleCachePaths = @('Cache','Cache2\\entries\\','ChromeDWriteFontCache')
         ForEach($cachePath in $possibleCachePaths)
         {
-            Remove-CacheFiles "$chromeAppData\$cachePath"
-        }      
-    } 
+            Remove-CacheFiles "$chromeAppData\\$cachePath"
+        }
+    }
+
+    # Limpa o modelo de guia no dispositivo do Chrome em cada perfil de usuário.
+    # O Chrome recria essa pasta quando necessário.
+    Remove-CacheFiles "$chromeUserData\\OptGuideOnDeviceModel"
 }
 
 #------------------------------------------------------------------#
@@ -139,7 +144,7 @@ Function Clear-EdgeCache {
     if((Test-Path "C:\Users$user\AppData\Local\Microsoft\Edge\User Data\Default"))
     {
         $EdgeAppData = "C:\Users$user\AppData\Local\Microsoft\Edge\User Data\Default"
-        $possibleCachePaths = @('Cache','Cache2\entries')
+        $possibleCachePaths = @('Cache','Cache2\\entries')
         ForEach($cachePath in $possibleCachePaths)
         {
             Remove-CacheFiles "$EdgeAppData$cachePath"
@@ -155,11 +160,11 @@ Function Clear-FirefoxCacheFiles {
     param([string]$user=$env:USERNAME)
     if((Test-Path "C:\users\$user\AppData\Local\Mozilla\Firefox\Profiles"))
     {
-        $possibleCachePaths = @('cache','cache2\entries','thumbnails','cookies.sqlite','webappsstore.sqlite','chromeappstore.sqlite')
+        $possibleCachePaths = @('cache','cache2\\entries','thumbnails','cookies.sqlite','webappsstore.sqlite','chromeappstore.sqlite')
         $firefoxAppDataPath = (Get-ChildItem "C:\users\$user\AppData\Local\Mozilla\Firefox\Profiles" | Where-Object { $_.Name -match 'Default' }[0]).FullName 
         ForEach($cachePath in $possibleCachePaths)
         {
-            Remove-CacheFiles "$firefoxAppDataPath\$cachePath"
+            Remove-CacheFiles "$firefoxAppDataPath\\$cachePath"
         }
     } 
 }
@@ -171,11 +176,11 @@ Function Clear-TeamsCacheFiles {
     param([string]$user=$env:USERNAME)
     if((Test-Path "C:\users\$user\AppData\Roaming\Microsoft\Teams"))
     {
-        $possibleCachePaths = @('cache','blob_storage','databases','gpucache','Indexeddb','Local Storage','application cache\cache')
+        $possibleCachePaths = @('cache','blob_storage','databases','gpucache','Indexeddb','Local Storage','application cache\\cache')
         $teamsAppDataPath = (Get-ChildItem "C:\users\$user\AppData\Roaming\Microsoft\Teams" | Where-Object { $_.Name -match 'Default' }[0]).FullName
         ForEach($cachePath in $possibleCachePaths)
         {
-            Remove-CacheFiles "$teamsAppDataPath\$cachePath"
+            Remove-CacheFiles "$teamsAppDataPath\\$cachePath"
         }
     }   
 }
