@@ -4,8 +4,8 @@
 Function Clear-GlobalWindowsCache {
     Remove-CacheFiles 'C:\Windows\Temp' 
     Remove-CacheFiles "C:\Windows\Prefetch"
-    C:\Windows\System32\rundll32.exe InetCpl.cpl, ClearMyTracksByProcess 255c:\
-    C:\Windows\System32\rundll32.exe InetCpl.cpl, ClearMyTracksByProcess 4351
+    & "$env:SystemRoot\System32\rundll32.exe" InetCpl.cpl,ClearMyTracksByProcess 255
+    & "$env:SystemRoot\System32\rundll32.exe" InetCpl.cpl,ClearMyTracksByProcess 4351
 }
 
 #------------------------------------------------------------------#
@@ -16,7 +16,7 @@ Function Clear-UserCacheFiles {
     ForEach($localUser in (Get-ChildItem 'C:\users').Name)
     {
         Clear-ChromeCache $localUser
-        Clear-EdgeCacheFiles $localUser
+        Clear-EdgeCache $localUser
         Clear-FirefoxCacheFiles $localUser
         Clear-WindowsUserCacheFiles $localUser
         Clear-TeamsCacheFiles $localUser
@@ -72,47 +72,18 @@ Function Get-StorageSize {
 #- Remove-CacheFiles                                               #
 #------------------------------------------------------------------#
 Function Remove-CacheFiles {
-    param([Parameter(Mandatory=$true)][string]$path)    
-    BEGIN 
-    {
-        $originalVerbosePreference = $VerbosePreference
-        $VerbosePreference = 'Continue'  
+    param([Parameter(Mandatory=$true)][string]$path)
+
+    if (-not (Test-Path -LiteralPath $path)) { return }
+
+    if ([System.IO.Directory]::Exists($path)) {
+        Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
-    PROCESS 
-    {
-        if((Test-Path $path))
-        {
-            if([System.IO.Directory]::Exists($path))
-            {
-                try 
-                {
-                    if($path[-1] -eq '\\')
-                    {
-                        [int]$pathSubString = $path.ToCharArray().Count - 1
-                        $sanitizedPath = $path.SubString(0, $pathSubString)
-                        Remove-Item -Path "$sanitizedPath\\*" -Recurse -Force -ErrorAction SilentlyContinue -Verbose
-                    }
-                    else 
-                    {
-                        Remove-Item -Path "$path\\*" -Recurse -Force -ErrorAction SilentlyContinue -Verbose              
-                    } 
-                } catch { }
-            }
-            else 
-            {
-                try 
-                {
-                    Remove-Item -Path $path -Force -ErrorAction SilentlyContinue -Verbose
-                } catch { }
-            }
-        }    
-    }
-    END 
-    {
-        $VerbosePreference = $originalVerbosePreference
+    else {
+        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
     }
 }
-
 
 
 #------------------------------------------------------------------#
