@@ -150,14 +150,139 @@ Function Get-StorageSize {
         Format-Table -AutoSize
 }
 
-# MAIN
-$StartTime = Get-Date
-Write-Host "Espaço antes:"
-Get-StorageSize
-Clear-UserCacheFiles
-Clear-GlobalWindowsCache
-Clear-WindowsUpdateCache
-Clear-StudentProfileData -user 'aluno'
-Write-Host "Espaço depois:"
-Get-StorageSize
-Write-Host "Concluído em $((Get-Date) - $StartTime)"
+# INTERFACE TUI
+function Show-Header {
+    Clear-Host
+    Write-Host ""
+    Write-Host "  ================================================" -ForegroundColor DarkCyan
+    Write-Host "       LIMPEZA E MANUTENCAO DO WINDOWS" -ForegroundColor Cyan
+    Write-Host "  ================================================" -ForegroundColor DarkCyan
+    Write-Host "  Computador : $env:COMPUTERNAME" -ForegroundColor Gray
+    Write-Host "  Usuario    : $env:USERNAME" -ForegroundColor Gray
+    Write-Host "  Data       : $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')" -ForegroundColor Gray
+    Write-Host ""
+}
+
+function Pause-Menu {
+    Write-Host ""
+    [void](Read-Host "Pressione ENTER para voltar ao menu")
+}
+
+function Invoke-Module {
+    param(
+        [Parameter(Mandatory=$true)][string]$Title,
+        [Parameter(Mandatory=$true)][scriptblock]$Action
+    )
+    Show-Header
+    Write-Host "  >> $Title" -ForegroundColor Yellow
+    Write-Host ""
+    $start = Get-Date
+    try {
+        & $Action
+        Write-Host ""
+        Write-Host "  Modulo finalizado." -ForegroundColor Green
+    }
+    catch {
+        Write-Host ""
+        Write-Host "  ERRO: $($_.Exception.Message)" -ForegroundColor Red
+    }
+    Write-Host ("  Tempo: {0}" -f ((Get-Date) - $start))
+    Pause-Menu
+}
+
+function Confirm-Operation {
+    param([string]$Message)
+    $answer = Read-Host "$Message (S/N)"
+    return ($answer -match '^(s|sim)$')
+}
+
+function Show-MainMenu {
+    while ($true) {
+        Show-Header
+        Write-Host "  MODULOS DISPONIVEIS" -ForegroundColor White
+        Write-Host ""
+        Write-Host "  [1] Diagnostico de armazenamento"
+        Write-Host "  [2] Limpar cache do Windows Update"
+        Write-Host "  [3] Limpar cache de navegadores e aplicativos"
+        Write-Host "  [4] Limpar cache temporario do Windows"
+        Write-Host "  [5] Limpar perfil do aluno (APAGA ARQUIVOS PESSOAIS)" -ForegroundColor Yellow
+        Write-Host ""
+        Write-Host "  [6] Executar manutencao completa (sem apagar arquivos pessoais)" -ForegroundColor Cyan
+        Write-Host "  [0] Sair"
+        Write-Host ""
+        $choice = Read-Host "  Escolha um modulo"
+
+        switch ($choice) {
+            '1' {
+                Invoke-Module -Title "Diagnostico de armazenamento" -Action {
+                    Write-Host "Espaco em disco:"
+                    Get-StorageSize
+                }
+            }
+            '2' {
+                Invoke-Module -Title "Cache do Windows Update" -Action {
+                    Clear-WindowsUpdateCache
+                }
+            }
+            '3' {
+                Invoke-Module -Title "Cache de navegadores e aplicativos" -Action {
+                    Write-Host "Limpando caches dos perfis locais..."
+                    Clear-UserCacheFiles
+                }
+            }
+            '4' {
+                Invoke-Module -Title "Cache temporario do Windows" -Action {
+                    Clear-GlobalWindowsCache
+                }
+            }
+            '5' {
+                Show-Header
+                Write-Host "ATENCAO: este modulo remove arquivos das pastas Desktop," -ForegroundColor Red
+                Write-Host "Downloads, Documentos, Imagens, Videos e Musica do perfil escolhido." -ForegroundColor Red
+                Write-Host "A conta Windows sera mantida, mas os arquivos pessoais serao apagados." -ForegroundColor Red
+                Write-Host ""
+                $student = Read-Host "Nome do perfil (ENTER para aluno)"
+                if ([string]::IsNullOrWhiteSpace($student)) { $student = 'aluno' }
+                if (Confirm-Operation "Confirma apagar os arquivos pessoais de '$student'?") {
+                    Invoke-Module -Title "Limpeza do perfil $student" -Action {
+                        Clear-StudentProfileData -user $student
+                    }
+                } else {
+                    Write-Host "Operacao cancelada." -ForegroundColor Yellow
+                    Pause-Menu
+                }
+            }
+            '6' {
+                if (Confirm-Operation "Executar limpeza de caches do Windows, Update, navegadores e aplicativos?") {
+                    Invoke-Module -Title "Manutencao completa" -Action {
+                        Write-Host "1/3 - Caches de navegadores e aplicativos"
+                        Clear-UserCacheFiles
+                        Write-Host "2/3 - Cache temporario do Windows"
+                        Clear-GlobalWindowsCache
+                        Write-Host "3/3 - Cache do Windows Update"
+                        Clear-WindowsUpdateCache
+                        Write-Host ""
+                        Write-Host "Armazenamento apos a manutencao:"
+                        Get-StorageSize
+                    }
+                } else {
+                    Write-Host "Operacao cancelada." -ForegroundColor Yellow
+                    Pause-Menu
+                }
+            }
+            '0' {
+                Show-Header
+                Write-Host "Saindo..." -ForegroundColor Cyan
+                return
+            }
+            default {
+                Write-Host ""
+                Write-Host "Opcao invalida." -ForegroundColor Red
+                Start-Sleep -Seconds 1
+            }
+        }
+    }
+}
+
+# INICIO
+Show-MainMenu
