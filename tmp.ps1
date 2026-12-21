@@ -150,22 +150,69 @@ Function Get-StorageSize {
         Format-Table -AutoSize
 }
 
-# INTERFACE TUI
+# INTERFACE TUI - MENU INTERATIVO
+$script:LogPath = $null
+$script:TranscriptStarted = $false
+
+function Test-IsAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Start-MaintenanceLog {
+    try {
+        $logDirectory = Join-Path $env:ProgramData 'LimpezaWindows\Logs'
+        New-Item -Path $logDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        $script:LogPath = Join-Path $logDirectory ("Limpeza_{0}_{1}.log" -f $env:COMPUTERNAME,(Get-Date -Format 'yyyyMMdd_HHmmss'))
+        Start-Transcript -Path $script:LogPath -Append -ErrorAction Stop | Out-Null
+        $script:TranscriptStarted = $true
+    }
+    catch {
+        $script:TranscriptStarted = $false
+    }
+}
+
+function Stop-MaintenanceLog {
+    if ($script:TranscriptStarted) {
+        try { Stop-Transcript | Out-Null } catch {}
+        $script:TranscriptStarted = $false
+    }
+}
+
 function Show-Header {
     Clear-Host
     Write-Host ""
-    Write-Host "  ================================================" -ForegroundColor DarkCyan
-    Write-Host "       LIMPEZA E MANUTENCAO DO WINDOWS" -ForegroundColor Cyan
-    Write-Host "  ================================================" -ForegroundColor DarkCyan
-    Write-Host "  Computador : $env:COMPUTERNAME" -ForegroundColor Gray
-    Write-Host "  Usuario    : $env:USERNAME" -ForegroundColor Gray
-    Write-Host "  Data       : $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')" -ForegroundColor Gray
+    Write-Host "  +------------------------------------------------------+" -ForegroundColor DarkCyan
+    Write-Host "  |             LIMPEZA E MANUTENCAO WINDOWS             |" -ForegroundColor Cyan
+    Write-Host "  +------------------------------------------------------+" -ForegroundColor DarkCyan
+    Write-Host ("  Computador : {0}" -f $env:COMPUTERNAME) -ForegroundColor Gray
+    Write-Host ("  Usuario    : {0}" -f $env:USERNAME) -ForegroundColor Gray
+    if (Test-IsAdministrator) {
+        Write-Host "  Permissao  : Administrador" -ForegroundColor Green
+    } else {
+        Write-Host "  Permissao  : Usuario comum (algumas limpezas podem falhar)" -ForegroundColor Yellow
+    }
+    Write-Host ("  Data       : {0}" -f (Get-Date -Format 'dd/MM/yyyy HH:mm:ss')) -ForegroundColor Gray
+    if ($script:LogPath) {
+        Write-Host ("  Log        : {0}" -f $script:LogPath) -ForegroundColor DarkGray
+    }
     Write-Host ""
 }
 
 function Pause-Menu {
     Write-Host ""
-    [void](Read-Host "Pressione ENTER para voltar ao menu")
+    [void](Read-Host "Pressione ENTER para continuar")
+}
+
+function Show-ProgressStep {
+    param(
+        [Parameter(Mandatory=$true)][int]$ActivityId,
+        [Parameter(Mandatory=$true)][string]$Activity,
+        [Parameter(Mandatory=$true)][string]$Status,
+        [Parameter(Mandatory=$true)][int]$Percent
+    )
+    Write-Progress -Id $ActivityId -Activity $Activity -Status $Status -PercentComplete $Percent
 }
 
 function Invoke-Module {
@@ -174,115 +221,192 @@ function Invoke-Module {
         [Parameter(Mandatory=$true)][scriptblock]$Action
     )
     Show-Header
-    Write-Host "  >> $Title" -ForegroundColor Yellow
+    Write-Host ("  >> {0}" -f $Title) -ForegroundColor Yellow
     Write-Host ""
     $start = Get-Date
     try {
         & $Action
+        Write-Progress -Id 1 -Activity $Title -Completed
         Write-Host ""
-        Write-Host "  Modulo finalizado." -ForegroundColor Green
+        Write-Host "  [OK] Modulo finalizado." -ForegroundColor Green
     }
     catch {
+        Write-Progress -Id 1 -Activity $Title -Completed
         Write-Host ""
-        Write-Host "  ERRO: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host ("  [ERRO] {0}" -f $_.Exception.Message) -ForegroundColor Red
+        Write-Error $_
     }
-    Write-Host ("  Tempo: {0}" -f ((Get-Date) - $start))
+    Write-Host ("  Tempo decorrido: {0}" -f ((Get-Date) - $start).ToString("hh\:mm\:ss")) -ForegroundColor Gray
     Pause-Menu
 }
 
 function Confirm-Operation {
-    param([string]$Message)
-    $answer = Read-Host "$Message (S/N)"
+    param([Parameter(Mandatory=$true)][string]$Message)
+    $answer = Read-Host ("{0} (S/N)" -f $Message)
     return ($answer -match '^(s|sim)$')
 }
 
+function Read-MenuChoice {
+    param(
+        [Parameter(Mandatory=$true)][array]$Options,
+        [int]$InitialSelection = 0
+    )
+
+    # Fallback para hosts sem leitura interativa de teclas (ex.: ISE ou entrada redirecionada).
+    if ($Host.Name -match 'ISE' -or [Console]::IsInputRedirected) {
+        return (Read-Host "Digite o numero da opcao")
+    }
+
+    $selected = [Math]::Max(0,[Math]::Min($InitialSelection,$Options.Count - 1))
+    while ($true) {
+        for ($i = 0; $i -lt $Options.Count; $i++) {
+            if ($i -eq $selected) {
+                Write-Host ("  > {0}" -f $Options[$i].Label) -ForegroundColor Black -BackgroundColor Cyan
+            } else {
+                Write-Host ("    {0}" -f $Options[$i].Label) -ForegroundColor Gray
+            }
+        }
+        Write-Host ""
+        Write-Host "  Use as setas para navegar, ENTER para selecionar ou ESC para sair." -ForegroundColor DarkGray
+
+        $key = [Console]::ReadKey($true)
+        switch ($key.Key) {
+            'UpArrow'   { $selected = ($selected - 1 + $Options.Count) % $Options.Count }
+            'DownArrow' { $selected = ($selected + 1) % $Options.Count }
+            'Enter'     { return $Options[$selected].Value }
+            'Escape'    { return '0' }
+            default {
+                if ($key.KeyChar -match '^[0-9]$') {
+                    return [string]$key.KeyChar
+                }
+            }
+        }
+
+        # Redesenha somente a area do menu.
+        $linesToClear = $Options.Count + 2
+        for ($line = 0; $line -lt $linesToClear; $line++) {
+            [Console]::SetCursorPosition(0,[Console]::CursorTop - 1)
+            Write-Host (" " * [Math]::Max(1,[Console]::WindowWidth - 1))
+        }
+        [Console]::SetCursorPosition(0,[Math]::Max(0,[Console]::CursorTop - $linesToClear))
+    }
+}
+
 function Show-MainMenu {
+    $options = @(
+        [pscustomobject]@{ Value='1'; Label='[1] Diagnostico de armazenamento' },
+        [pscustomobject]@{ Value='2'; Label='[2] Limpar cache do Windows Update' },
+        [pscustomobject]@{ Value='3'; Label='[3] Limpar cache de navegadores e aplicativos' },
+        [pscustomobject]@{ Value='4'; Label='[4] Limpar cache temporario do Windows' },
+        [pscustomobject]@{ Value='5'; Label='[5] Limpar perfil do aluno - APAGA ARQUIVOS PESSOAIS' },
+        [pscustomobject]@{ Value='6'; Label='[6] Manutencao completa - sem apagar arquivos pessoais' },
+        [pscustomobject]@{ Value='0'; Label='[0] Sair' }
+    )
+
     while ($true) {
         Show-Header
         Write-Host "  MODULOS DISPONIVEIS" -ForegroundColor White
-        Write-Host ""
-        Write-Host "  [1] Diagnostico de armazenamento"
-        Write-Host "  [2] Limpar cache do Windows Update"
-        Write-Host "  [3] Limpar cache de navegadores e aplicativos"
-        Write-Host "  [4] Limpar cache temporario do Windows"
-        Write-Host "  [5] Limpar perfil do aluno (APAGA ARQUIVOS PESSOAIS)" -ForegroundColor Yellow
-        Write-Host ""
-        Write-Host "  [6] Executar manutencao completa (sem apagar arquivos pessoais)" -ForegroundColor Cyan
-        Write-Host "  [0] Sair"
-        Write-Host ""
-        $choice = Read-Host "  Escolha um modulo"
+        Write-Host "  ------------------------------------------------------" -ForegroundColor DarkGray
+        $choice = Read-MenuChoice -Options $options
 
         switch ($choice) {
             '1' {
                 Invoke-Module -Title "Diagnostico de armazenamento" -Action {
-                    Write-Host "Espaco em disco:"
+                    Write-Host "Espaco em disco:" -ForegroundColor Cyan
                     Get-StorageSize
                 }
             }
             '2' {
-                Invoke-Module -Title "Cache do Windows Update" -Action {
-                    Clear-WindowsUpdateCache
+                if (-not (Test-IsAdministrator)) {
+                    Write-Warning "Recomendado executar como Administrador para limpar o Windows Update."
+                }
+                if (Confirm-Operation "Limpar os arquivos baixados do Windows Update?") {
+                    Invoke-Module -Title "Cache do Windows Update" -Action {
+                        Show-ProgressStep -ActivityId 1 -Activity "Windows Update" -Status "Limpando arquivos temporarios..." -Percent 50
+                        Clear-WindowsUpdateCache
+                    }
                 }
             }
             '3' {
-                Invoke-Module -Title "Cache de navegadores e aplicativos" -Action {
-                    Write-Host "Limpando caches dos perfis locais..."
-                    Clear-UserCacheFiles
+                if (-not (Test-IsAdministrator)) {
+                    Write-Warning "Execute como Administrador para acessar caches de todos os perfis."
+                }
+                if (Confirm-Operation "Limpar caches de navegadores e aplicativos em todos os perfis locais?") {
+                    Invoke-Module -Title "Cache de navegadores e aplicativos" -Action {
+                        Show-ProgressStep -ActivityId 1 -Activity "Caches de usuarios" -Status "Processando perfis locais..." -Percent 50
+                        Clear-UserCacheFiles
+                    }
                 }
             }
             '4' {
-                Invoke-Module -Title "Cache temporario do Windows" -Action {
-                    Clear-GlobalWindowsCache
+                if (-not (Test-IsAdministrator)) {
+                    Write-Warning "Execute como Administrador para limpar todos os diretorios do sistema."
+                }
+                if (Confirm-Operation "Limpar temporarios globais do Windows e Prefetch?") {
+                    Invoke-Module -Title "Cache temporario do Windows" -Action {
+                        Show-ProgressStep -ActivityId 1 -Activity "Cache do Windows" -Status "Limpando temporarios..." -Percent 50
+                        Clear-GlobalWindowsCache
+                    }
                 }
             }
             '5' {
                 Show-Header
-                Write-Host "ATENCAO: este modulo remove arquivos das pastas Desktop," -ForegroundColor Red
-                Write-Host "Downloads, Documentos, Imagens, Videos e Musica do perfil escolhido." -ForegroundColor Red
-                Write-Host "A conta Windows sera mantida, mas os arquivos pessoais serao apagados." -ForegroundColor Red
+                Write-Host "  ATENCAO - OPERACAO DESTRUTIVA" -ForegroundColor Red
+                Write-Host "  Este modulo apaga o conteudo de Desktop, Downloads," -ForegroundColor Red
+                Write-Host "  Documentos, Imagens, Videos, Musica e historicos." -ForegroundColor Red
+                Write-Host "  A conta Windows sera mantida, mas os arquivos serao removidos." -ForegroundColor Red
                 Write-Host ""
                 $student = Read-Host "Nome do perfil (ENTER para aluno)"
                 if ([string]::IsNullOrWhiteSpace($student)) { $student = 'aluno' }
-                if (Confirm-Operation "Confirma apagar os arquivos pessoais de '$student'?") {
-                    Invoke-Module -Title "Limpeza do perfil $student" -Action {
+                $confirmation = Read-Host "Para confirmar, digite APAGAR"
+                if ($confirmation -ceq 'APAGAR') {
+                    Invoke-Module -Title ("Limpeza do perfil {0}" -f $student) -Action {
                         Clear-StudentProfileData -user $student
                     }
                 } else {
-                    Write-Host "Operacao cancelada." -ForegroundColor Yellow
+                    Write-Host "Operacao cancelada: confirmacao nao corresponde." -ForegroundColor Yellow
                     Pause-Menu
                 }
             }
             '6' {
-                if (Confirm-Operation "Executar limpeza de caches do Windows, Update, navegadores e aplicativos?") {
+                if (-not (Test-IsAdministrator)) {
+                    Write-Warning "A manutencao completa deve ser executada como Administrador."
+                }
+                if (Confirm-Operation "Executar a manutencao completa de caches?") {
                     Invoke-Module -Title "Manutencao completa" -Action {
-                        Write-Host "1/3 - Caches de navegadores e aplicativos"
+                        Write-Host "[1/4] Caches de navegadores e aplicativos" -ForegroundColor Cyan
+                        Show-ProgressStep -ActivityId 1 -Activity "Manutencao completa" -Status "Caches de navegadores e aplicativos" -Percent 25
                         Clear-UserCacheFiles
-                        Write-Host "2/3 - Cache temporario do Windows"
+                        Write-Host "[2/4] Cache temporario do Windows" -ForegroundColor Cyan
+                        Show-ProgressStep -ActivityId 1 -Activity "Manutencao completa" -Status "Cache temporario do Windows" -Percent 50
                         Clear-GlobalWindowsCache
-                        Write-Host "3/3 - Cache do Windows Update"
+                        Write-Host "[3/4] Cache do Windows Update" -ForegroundColor Cyan
+                        Show-ProgressStep -ActivityId 1 -Activity "Manutencao completa" -Status "Cache do Windows Update" -Percent 75
                         Clear-WindowsUpdateCache
-                        Write-Host ""
-                        Write-Host "Armazenamento apos a manutencao:"
+                        Write-Host "[4/4] Diagnostico final" -ForegroundColor Cyan
+                        Show-ProgressStep -ActivityId 1 -Activity "Manutencao completa" -Status "Calculando espaco disponivel" -Percent 100
                         Get-StorageSize
                     }
-                } else {
-                    Write-Host "Operacao cancelada." -ForegroundColor Yellow
-                    Pause-Menu
                 }
             }
             '0' {
                 Show-Header
-                Write-Host "Saindo..." -ForegroundColor Cyan
+                Write-Host "Encerrando a ferramenta..." -ForegroundColor Cyan
                 return
             }
             default {
-                Write-Host ""
-                Write-Host "Opcao invalida." -ForegroundColor Red
-                Start-Sleep -Seconds 1
+                Write-Host "Opcao invalida. Use as setas ou digite um numero de 0 a 6." -ForegroundColor Red
+                Start-Sleep -Milliseconds 900
             }
         }
     }
 }
 
 # INICIO
-Show-MainMenu
+Start-MaintenanceLog
+try {
+    Show-MainMenu
+}
+finally {
+    Stop-MaintenanceLog
+}
