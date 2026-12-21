@@ -258,7 +258,15 @@ function Read-MenuChoice {
     }
 
     $selected = [Math]::Max(0,[Math]::Min($InitialSelection,$Options.Count - 1))
+    $menuTop = [Console]::CursorTop
     while ($true) {
+        # Limpa apenas a area do menu e redesenha as opcoes.
+        for ($line = 0; $line -lt ($Options.Count + 2); $line++) {
+            [Console]::SetCursorPosition(0,$menuTop + $line)
+            [Console]::Write((" " * [Math]::Max(1,[Console]::WindowWidth - 1)))
+        }
+        [Console]::SetCursorPosition(0,$menuTop)
+
         for ($i = 0; $i -lt $Options.Count; $i++) {
             if ($i -eq $selected) {
                 Write-Host ("  > {0}" -f $Options[$i].Label) -ForegroundColor Black -BackgroundColor Cyan
@@ -281,17 +289,8 @@ function Read-MenuChoice {
                 }
             }
         }
-
-        # Redesenha somente a area do menu.
-        $linesToClear = $Options.Count + 2
-        for ($line = 0; $line -lt $linesToClear; $line++) {
-            [Console]::SetCursorPosition(0,[Console]::CursorTop - 1)
-            Write-Host (" " * [Math]::Max(1,[Console]::WindowWidth - 1))
-        }
-        [Console]::SetCursorPosition(0,[Math]::Max(0,[Console]::CursorTop - $linesToClear))
     }
 }
-
 function Show-MainMenu {
     $options = @(
         [pscustomobject]@{ Value='1'; Label='[1] Diagnostico de armazenamento' },
@@ -322,7 +321,6 @@ function Show-MainMenu {
                 }
                 if (Confirm-Operation "Limpar os arquivos baixados do Windows Update?") {
                     Invoke-Module -Title "Cache do Windows Update" -Action {
-                        Show-ProgressStep -ActivityId 1 -Activity "Windows Update" -Status "Limpando arquivos temporarios..." -Percent 50
                         Clear-WindowsUpdateCache
                     }
                 }
@@ -333,7 +331,6 @@ function Show-MainMenu {
                 }
                 if (Confirm-Operation "Limpar caches de navegadores e aplicativos em todos os perfis locais?") {
                     Invoke-Module -Title "Cache de navegadores e aplicativos" -Action {
-                        Show-ProgressStep -ActivityId 1 -Activity "Caches de usuarios" -Status "Processando perfis locais..." -Percent 50
                         Clear-UserCacheFiles
                     }
                 }
@@ -344,7 +341,6 @@ function Show-MainMenu {
                 }
                 if (Confirm-Operation "Limpar temporarios globais do Windows e Prefetch?") {
                     Invoke-Module -Title "Cache temporario do Windows" -Action {
-                        Show-ProgressStep -ActivityId 1 -Activity "Cache do Windows" -Status "Limpando temporarios..." -Percent 50
                         Clear-GlobalWindowsCache
                     }
                 }
