@@ -150,6 +150,68 @@ Function Get-StorageSize {
         Format-Table -AutoSize
 }
 
+# INSTALACAO DE FERRAMENTAS PARA TODOS OS USUARIOS
+function Install-LabDevelopmentTools {
+    if (-not (Test-IsAdministrator)) {
+        throw "Execute o PowerShell como Administrador para instalar aplicativos para todos os usuarios."
+    }
+
+    $wingetCommand = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (-not $wingetCommand) {
+        $wingetCommand = Get-Command winget -ErrorAction SilentlyContinue
+    }
+    if (-not $wingetCommand) {
+        throw "winget nao foi encontrado. Instale ou atualize o Aplicativo Instalador de Aplicativos (App Installer) da Microsoft Store e tente novamente."
+    }
+
+    $winget = $wingetCommand.Source
+    if ([string]::IsNullOrWhiteSpace($winget)) { $winget = $wingetCommand.Definition }
+
+    $packages = @(
+        [pscustomobject]@{ Name='Visual Studio Code'; Id='Microsoft.VisualStudioCode' },
+        [pscustomobject]@{ Name='Python 3.14'; Id='Python.Python.3.14' }
+    )
+
+    for ($i = 0; $i -lt $packages.Count; $i++) {
+        $package = $packages[$i]
+        $percent = [int](($i / $packages.Count) * 100)
+        Write-Progress -Id 2 -Activity "Preparando laboratorio" -Status ("Instalando {0} em nivel de maquina..." -f $package.Name) -PercentComplete $percent
+        Write-Host ""
+        Write-Host ("[{0}/{1}] Instalando {2} para todos os usuarios..." -f ($i + 1),$packages.Count,$package.Name) -ForegroundColor Cyan
+
+        & $winget install --id $package.Id --exact --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+        $exitCode = $LASTEXITCODE
+
+        if ($exitCode -ne 0) {
+            Write-Progress -Id 2 -Activity "Preparando laboratorio" -Completed
+            throw ("Falha ao instalar {0}. Codigo retornado pelo winget: {1}" -f $package.Name,$exitCode)
+        }
+
+        Write-Host ("[OK] {0}: comando de instalacao concluido." -f $package.Name) -ForegroundColor Green
+    }
+
+    Write-Progress -Id 2 -Activity "Preparando laboratorio" -Completed
+    Write-Host ""
+    Write-Host "Verificacao dos caminhos de instalacao:" -ForegroundColor Cyan
+
+    $checks = @(
+        [pscustomobject]@{ Name='Visual Studio Code'; Path=(Join-Path $env:ProgramFiles 'Microsoft VS Code\Code.exe') },
+        [pscustomobject]@{ Name='Python 3.14'; Path=(Join-Path $env:ProgramFiles 'Python314\python.exe') }
+    )
+
+    foreach ($check in $checks) {
+        if (Test-Path -LiteralPath $check.Path) {
+            Write-Host ("[OK] {0}: {1}" -f $check.Name,$check.Path) -ForegroundColor Green
+        } else {
+            Write-Warning ("Nao localizei o executavel no caminho padrao de {0}. Verifique em Aplicativos instalados." -f $check.Name)
+        }
+    }
+
+    Write-Host ""
+    Write-Host "As instalacoes em escopo de maquina ficam disponiveis para as contas deste computador." -ForegroundColor Green
+    Write-Host "Observacao: extensoes do VS Code e ambientes virtuais Python continuam sendo configuracoes por usuario/projeto." -ForegroundColor Yellow
+}
+
 # INTERFACE TUI - MENU INTERATIVO
 $script:LogPath = $null
 $script:TranscriptStarted = $false
@@ -299,6 +361,7 @@ function Show-MainMenu {
         [pscustomobject]@{ Value='4'; Label='[4] Limpar cache temporario do Windows' },
         [pscustomobject]@{ Value='5'; Label='[5] Limpar perfil do aluno - APAGA ARQUIVOS PESSOAIS' },
         [pscustomobject]@{ Value='6'; Label='[6] Manutencao completa - sem apagar arquivos pessoais' },
+        [pscustomobject]@{ Value='7'; Label='[7] Instalar VS Code + Python para todos os usuarios' },
         [pscustomobject]@{ Value='0'; Label='[0] Sair' }
     )
 
@@ -385,13 +448,29 @@ function Show-MainMenu {
                     }
                 }
             }
+            '7' {
+                Show-Header
+                Write-Host "  INSTALACAO PARA TODO O LABORATORIO" -ForegroundColor Cyan
+                Write-Host "  Visual Studio Code (instalacao de sistema)" -ForegroundColor Gray
+                Write-Host "  Python 3.14 (instalacao para todos os usuarios)" -ForegroundColor Gray
+                Write-Host ""
+                Write-Host "  Requer internet, winget e permissao de Administrador." -ForegroundColor Yellow
+                if (Confirm-Operation "Instalar os dois aplicativos neste computador?") {
+                    Invoke-Module -Title "Instalacao de VS Code e Python para todos os usuarios" -Action {
+                        Install-LabDevelopmentTools
+                    }
+                } else {
+                    Write-Host "Instalacao cancelada." -ForegroundColor Yellow
+                    Pause-Menu
+                }
+            }
             '0' {
                 Show-Header
                 Write-Host "Encerrando a ferramenta..." -ForegroundColor Cyan
                 return
             }
             default {
-                Write-Host "Opcao invalida. Use as setas ou digite um numero de 0 a 6." -ForegroundColor Red
+                Write-Host "Opcao invalida. Use as setas ou digite um numero de 0 a 7." -ForegroundColor Red
                 Start-Sleep -Milliseconds 900
             }
         }
