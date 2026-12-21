@@ -212,6 +212,98 @@ function Install-LabDevelopmentTools {
     Write-Host "Observacao: extensoes do VS Code e ambientes virtuais Python continuam sendo configuracoes por usuario/projeto." -ForegroundColor Yellow
 }
 
+# INSTALACAO NODE.JS + NPM + OPENCODE (BASEADA NO REPOSITORIO Cleissonp/nodejs)
+function Install-LabNodeJS {
+    if (-not (Test-IsAdministrator)) {
+        throw "Execute o PowerShell como Administrador para instalar Node.js para todos os usuarios."
+    }
+
+    $wingetCommand = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (-not $wingetCommand) { $wingetCommand = Get-Command winget -ErrorAction SilentlyContinue }
+    if (-not $wingetCommand) {
+        throw "winget nao foi encontrado. Instale ou atualize o Aplicativo Instalador de Aplicativos (App Installer)."
+    }
+    $winget = $wingetCommand.Source
+    if ([string]::IsNullOrWhiteSpace($winget)) { $winget = $wingetCommand.Definition }
+
+    Write-Host "[1/7] Instalando Node.js LTS em escopo de maquina..." -ForegroundColor Cyan
+    & $winget install --id OpenJS.NodeJS.LTS --exact --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    $nodeExit = $LASTEXITCODE
+    if ($nodeExit -ne 0) {
+        Write-Warning ("winget retornou {0}; vou verificar se Node.js/npm ja estao disponiveis." -f $nodeExit)
+    }
+
+    $machinePath = [Environment]::GetEnvironmentVariable("Path","Machine")
+    $userPath = [Environment]::GetEnvironmentVariable("Path","User")
+    $env:Path = "$machinePath;$userPath"
+
+    $npmCmd = "C:\Program Files\nodejs\npm.cmd"
+    if (-not (Test-Path -LiteralPath $npmCmd)) {
+        $npmCommand = Get-Command "npm.cmd" -ErrorAction SilentlyContinue
+        if ($npmCommand) { $npmCmd = $npmCommand.Source }
+        else { throw "npm.cmd nao foi encontrado. A instalacao do Node.js LTS pode ter falhado." }
+    }
+
+    Write-Host "[2/7] Criando diretorios globais do NPM..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Force -Path "C:\NodeJS\npm-global","C:\NodeJS\npm-cache" -ErrorAction Stop | Out-Null
+
+    Write-Host "[3/7] Configurando permissao de leitura/execucao..." -ForegroundColor Cyan
+    & icacls.exe "C:\NodeJS" /grant "*S-1-5-32-545:(OI)(CI)RX" /T /C /Q
+    if ($LASTEXITCODE -ne 0) { Write-Warning "icacls encontrou avisos ao configurar C:\NodeJS." }
+
+    Write-Host "[4/7] Configurando NPM para uso compartilhado..." -ForegroundColor Cyan
+    & $npmCmd config --global set prefix "C:\NodeJS\npm-global"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao configurar o prefixo global do NPM." }
+    & $npmCmd config --global set cache "C:\NodeJS\npm-cache"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao configurar o cache global do NPM." }
+
+    $machineNpmrcDir = "C:\Program Files\nodejs\etc"
+    New-Item -ItemType Directory -Force -Path $machineNpmrcDir -ErrorAction Stop | Out-Null
+    $machineNpmrc = Join-Path $machineNpmrcDir "npmrc"
+    $newline = [Environment]::NewLine
+    Set-Content -LiteralPath $machineNpmrc -Value ("prefix=C:\NodeJS\npm-global" + $newline + "cache=C:\NodeJS\npm-cache" + $newline) -Encoding Ascii -Force
+
+    Write-Host "[5/7] Atualizando PATH da maquina..." -ForegroundColor Cyan
+    $target = [EnvironmentVariableTarget]::Machine
+    $oldPath = [Environment]::GetEnvironmentVariable("Path",$target)
+    $npmGlobal = "C:\NodeJS\npm-global"
+    $pathEntries = @($oldPath -split ";" | Where-Object { $_.TrimEnd("\") -ine $npmGlobal.TrimEnd("\") })
+    $newPath = (@($pathEntries) + $npmGlobal) -join ";"
+    if ($newPath -ne $oldPath) {
+        [Environment]::SetEnvironmentVariable("Path",$newPath,$target)
+    }
+    $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
+
+    Write-Host "[6/7] Instalando OpenCode globalmente..." -ForegroundColor Cyan
+    $env:npm_config_prefix = "C:\NodeJS\npm-global"
+    $env:npm_config_cache = "C:\NodeJS\npm-cache"
+    & $npmCmd install -g opencode-ai
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar opencode-ai via NPM." }
+
+    Write-Host "[7/7] Aplicando permissoes e verificando..." -ForegroundColor Cyan
+    & icacls.exe "C:\NodeJS\npm-global" /grant "*S-1-5-32-545:(OI)(CI)RX" /T /C /Q
+    if ($LASTEXITCODE -ne 0) { Write-Warning "icacls encontrou avisos em npm-global." }
+
+    $nodeExe = "C:\Program Files\nodejs\node.exe"
+    if (Test-Path -LiteralPath $nodeExe) {
+        & $nodeExe --version
+    } else {
+        throw "node.exe nao foi encontrado em C:\Program Files\nodejs."
+    }
+
+    & $npmCmd --version
+    $openCodeCmd = "C:\NodeJS\npm-global\opencode.cmd"
+    if (Test-Path -LiteralPath $openCodeCmd) {
+        & $openCodeCmd --version
+        if ($LASTEXITCODE -ne 0) { throw "OpenCode foi instalado, mas a verificacao de versao falhou." }
+    } else {
+        throw "opencode.cmd nao foi encontrado em C:\NodeJS\npm-global."
+    }
+
+    Write-Host "Node.js, NPM e OpenCode configurados para uso compartilhado." -ForegroundColor Green
+    Write-Host "Usuarios comuns recebem leitura/execucao; instalacoes globais devem ser atualizadas pelo Administrador." -ForegroundColor Yellow
+}
+
 # INTERFACE TUI - MENU INTERATIVO
 $script:LogPath = $null
 $script:TranscriptStarted = $false
@@ -362,6 +454,7 @@ function Show-MainMenu {
         [pscustomobject]@{ Value='5'; Label='[5] Limpar perfil do aluno - APAGA ARQUIVOS PESSOAIS' },
         [pscustomobject]@{ Value='6'; Label='[6] Manutencao completa - sem apagar arquivos pessoais' },
         [pscustomobject]@{ Value='7'; Label='[7] Instalar VS Code + Python para todos os usuarios' },
+        [pscustomobject]@{ Value='8'; Label='[8] Instalar Node.js + NPM + OpenCode para todos' },
         [pscustomobject]@{ Value='0'; Label='[0] Sair' }
     )
 
@@ -464,13 +557,31 @@ function Show-MainMenu {
                     Pause-Menu
                 }
             }
+            '8' {
+                Show-Header
+                Write-Host "  NODE.JS LTS + NPM + OPENCODE" -ForegroundColor Cyan
+                Write-Host "  Node.js LTS em escopo de maquina" -ForegroundColor Gray
+                Write-Host "  NPM global compartilhado em C:\NodeJS" -ForegroundColor Gray
+                Write-Host "  OpenCode instalado globalmente" -ForegroundColor Gray
+                Write-Host ""
+                Write-Host "  Requer internet, winget e permissao de Administrador." -ForegroundColor Yellow
+                Write-Host "  Usuarios padrao terao leitura/execucao; atualizacoes globais exigem Administrador." -ForegroundColor Yellow
+                if (Confirm-Operation "Instalar Node.js LTS, configurar NPM e instalar OpenCode?") {
+                    Invoke-Module -Title "Instalacao Node.js, NPM e OpenCode" -Action {
+                        Install-LabNodeJS
+                    }
+                } else {
+                    Write-Host "Instalacao cancelada." -ForegroundColor Yellow
+                    Pause-Menu
+                }
+            }
             '0' {
                 Show-Header
                 Write-Host "Encerrando a ferramenta..." -ForegroundColor Cyan
                 return
             }
             default {
-                Write-Host "Opcao invalida. Use as setas ou digite um numero de 0 a 7." -ForegroundColor Red
+                Write-Host "Opcao invalida. Use as setas ou digite um numero de 0 a 8." -ForegroundColor Red
                 Start-Sleep -Milliseconds 900
             }
         }
